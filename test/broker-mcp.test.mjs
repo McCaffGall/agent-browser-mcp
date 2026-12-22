@@ -166,7 +166,7 @@ test('MCP, parallel Claude/Codex isolation, per-tab FIFO queue, policy blocking,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }).then(r => r.json());
-  assert.equal(toolsRes.result.tools.length, 14);
+  assert.equal(toolsRes.result.tools.length, 23);
 
   const [claudeOpen, codexOpen] = await Promise.all([
     mcpCall('claude', 'browser_tab_open', { url: 'https://example.com/a' }),
@@ -188,12 +188,15 @@ test('MCP, parallel Claude/Codex isolation, per-tab FIFO queue, policy blocking,
 
   // Redaction on read_page
   const readRes = await mcpCall('claude', 'browser_read_page', { tabId: claudeTab });
-  assert.match(readRes.result.content[0].text, /Bearer \[redacted\]/);
+  assert.match(readRes.result.content[0].text, /line withheld: looks like a secret/);
   assert.doesNotMatch(readRes.result.content[0].text, /secretTokenValue/);
 
-  // Screenshot returns MCP image block
+  // Screenshot returns a file path; inline:true adds the MCP image block
   const shotRes = await mcpCall('claude', 'browser_screenshot', { tabId: claudeTab });
-  assert.equal(shotRes.result.content[0].type, 'image');
+  assert.equal(shotRes.result.content.some(c => c.type === 'image'), false);
+  assert.ok(fs.statSync(shotRes.result.structuredContent.artifact.path).size > 0);
+  const inlineShot = await mcpCall('claude', 'browser_screenshot', { tabId: claudeTab, inline: true });
+  assert.equal(inlineShot.result.content[0].type, 'image');
 
   // Per-tab FIFO queue
   await Promise.all([

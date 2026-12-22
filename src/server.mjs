@@ -3,10 +3,12 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ArtifactStore } from './artifacts.mjs';
 import { AuditLog } from './audit.mjs';
 import { BrowserBroker } from './broker.mjs';
 import { handleBody } from './mcp.mjs';
 import { SettingsStore } from './policy.mjs';
+import { parseBrowserMcpMode } from './protocol.mjs';
 import { PairingVault, defaultHomeDir } from './vault.mjs';
 import { acceptWebSocket, rejectUpgrade } from './ws.mjs';
 
@@ -264,10 +266,21 @@ export function createBrowserServer(opts = {}) {
   // Mint token on startup so /status and pair hint work immediately.
   vault.token();
 
+  const artifacts = new ArtifactStore({
+    root: opts.artifactRoot ?? path.join(homeDir, 'artifacts'),
+    allowedRoots: () => settings.read().fileRoots,
+  });
+  // Keep the artifact folder bounded: files past the retention window go on start and daily.
+  const pruneArtifacts = () => {
+    try { artifacts.prune(); } catch { /* best effort */ }
+  };
+  let pruneTimer = null;
+
   const broker = new BrowserBroker({
     audit,
     settings: () => settings.read(),
     groupPrefix,
+    artifacts,
   });
 
   let actualPort = requestedPort;
@@ -301,7 +314,8 @@ export function createBrowserServer(opts = {}) {
       }
 
       if (method === 'GET' && pathname === '/tools') {
-        sendJson(res, 200, { tools: broker.tools() });
+        const mode = parseBrowserMcpMode(parsed.searchParams.get('mode') || header(req, 'x-agent-browser-mode'));
+        sendJson(res, 200, { mode, tools: broker.tools(mode) });
         return;
       }
 
@@ -331,7 +345,11 @@ export function createBrowserServer(opts = {}) {
             header(req, 'x-agent-seat') ||
             parsed.searchParams.get('seat') ||
             null;
-          const out = await handleBody(broker, body, { sessionId, seat });
+          const out = await handleBody(broker, body, {
+            sessionId,
+            seat,
+            mode: parseBrowserMcpMode(parsed.searchParams.get('mode') || header(req, 'x-agent-browser-mode')),
+          });
           if (out === null) {
             res.writeHead(202);
             res.end();
@@ -371,6 +389,7 @@ export function createBrowserServer(opts = {}) {
           sessionId: typeof b.sessionId === 'string' ? b.sessionId : (header(req, 'x-agent-session') || null),
           seat: typeof b.seat === 'string' ? b.seat : (header(req, 'x-agent-seat') || null),
           via: header(req, 'x-agent-via') === 'cli' ? 'cli' : 'http',
+          mode: parseBrowserMcpMode(b.mode ?? header(req, 'x-agent-browser-mode')),
         });
         const { httpStatus, ...payload } = out;
         sendJson(res, httpStatus, payload);
@@ -470,11 +489,15 @@ export function createBrowserServer(opts = {}) {
           const addr = server.address();
           if (addr && typeof addr === 'object') actualPort = addr.port;
           broker.startHeartbeat();
+          pruneArtifacts();
+          pruneTimer = setInterval(pruneArtifacts, 24 * 60 * 60 * 1000);
+          pruneTimer.unref();
           resolve({ port: actualPort, host, ...urls() });
         });
       });
     },
     async close() {
+      if (pruneTimer) clearInterval(pruneTimer);
       broker.stop();
       await new Promise(resolve => server.close(() => resolve()));
     },

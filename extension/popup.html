@@ -17,6 +17,21 @@
     <button id="kill-btn" type="button" class="btn danger">Kill Switch</button>
   </header>
 
+  <section id="voice-section" class="card">
+    <h2>Voice Context (Read-Only)</h2>
+    <div id="voice-active-row" class="group-row">
+      <div class="group-meta">
+        <div id="voice-tab-title" class="group-title">Current tab</div>
+        <div id="voice-tab-sub" class="group-sub">Checking...</div>
+      </div>
+      <div class="group-actions">
+        <button id="voice-share-btn" type="button" class="btn small">Share with voice (read-only)</button>
+        <button id="voice-stop-btn" type="button" class="btn danger small" hidden>Stop voice sharing</button>
+      </div>
+    </div>
+    <div id="voice-grants-list" class="list voice-grants-list" hidden></div>
+  </section>
+
   <section id="groups-section" class="card">
     <h2>Active Agent Tab Groups</h2>
     <div id="groups-list" class="list"></div>

@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
+import { VERSION, parseBrowserMcpMode } from './protocol.mjs';
 
 export function normalizeClientSeat(clientName) {
   const raw = String(clientName || '').trim().toLowerCase();
@@ -22,7 +23,12 @@ export function normalizeClientSeat(clientName) {
 async function isReachable(statusUrl) {
   try {
     const res = await fetch(statusUrl, { signal: AbortSignal.timeout(700) });
-    return res.ok;
+    if (!res.ok) return false;
+    const { serverVersion } = await res.json();
+    if (serverVersion !== VERSION) {
+      process.stderr.write(`[agent-browser-mcp stdio] The running broker is ${serverVersion ?? 'an older version'}, but this client is ${VERSION}. Stop the old broker so the current one can start.\n`);
+    }
+    return true;
   } catch {
     return false;
   }
@@ -58,6 +64,8 @@ export async function runStdioBridge(opts = {}) {
     opts.session ||
     process.env.AGENT_BROWSER_SESSION ||
     `mcp-${crypto.randomBytes(3).toString('hex')}`;
+
+  const slim = opts.slim === true || parseBrowserMcpMode(process.env.AGENT_BROWSER_MODE) === 'slim';
 
   let daemonReadyPromise = null;
   const ensureReady = () => {
@@ -96,6 +104,7 @@ export async function runStdioBridge(opts = {}) {
           'Content-Type': 'application/json',
           'X-Agent-Session': sessionId,
           'X-Agent-Seat': seat,
+          ...(slim ? { 'X-Agent-Browser-Mode': 'slim' } : {}),
         },
         body: JSON.stringify(msg),
       });
