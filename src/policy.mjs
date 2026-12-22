@@ -22,6 +22,10 @@ export const DEFAULT_SETTINGS = {
   ],
   actionTimeoutMs: 20_000,
   maxGroups: 12,
+  /** Hard cap on tabs inside one agent tab group. */
+  maxTabsPerGroup: 5,
+  /** Extra absolute folders agents may upload files from and write outPath files into. */
+  fileRoots: [],
 };
 
 const HARD_BLOCKED_PROTOCOLS = new Set([
@@ -50,6 +54,16 @@ const cleanDomains = raw => {
   return out;
 };
 
+// Relative paths and the filesystem root are dropped: a root must name one folder.
+const cleanRoots = raw => {
+  if (!Array.isArray(raw)) return [];
+  const out = raw
+    .filter(entry => typeof entry === 'string' && path.isAbsolute(entry.trim()) && !entry.includes('\0'))
+    .map(entry => path.resolve(entry.trim()))
+    .filter(entry => entry !== path.parse(entry).root);
+  return [...new Set(out)];
+};
+
 export function validateSettings(raw) {
   const b = raw && typeof raw === 'object' ? raw : {};
   const defaultPolicy = b.defaultPolicy === 'deny' ? 'deny' : 'allow';
@@ -61,6 +75,10 @@ export function validateSettings(raw) {
   if (!Number.isFinite(maxGroups) || maxGroups < 1 || maxGroups > 50) {
     throw new Error('Max concurrent tab groups must be between 1 and 50.');
   }
+  const maxTabsPerGroup = Number(b.maxTabsPerGroup ?? DEFAULT_SETTINGS.maxTabsPerGroup);
+  if (!Number.isFinite(maxTabsPerGroup) || maxTabsPerGroup < 1 || maxTabsPerGroup > 20) {
+    throw new Error('Max tabs per agent group must be between 1 and 20.');
+  }
   return {
     enabled: b.enabled !== false,
     killSwitch: b.killSwitch === true,
@@ -69,17 +87,20 @@ export function validateSettings(raw) {
     denyDomains: b.denyDomains === undefined ? [...DEFAULT_SETTINGS.denyDomains] : cleanDomains(b.denyDomains),
     actionTimeoutMs: Math.round(timeout),
     maxGroups: Math.round(maxGroups),
+    maxTabsPerGroup: Math.round(maxTabsPerGroup),
+    fileRoots: cleanRoots(b.fileRoots),
   };
 }
 
 export function matchesDomainRule(parsed, rule) {
-  const r = String(rule || '').trim().toLowerCase();
+  // Trailing dots are the same site ("evil.com." == "evil.com") on both sides.
+  const r = String(rule || '').trim().toLowerCase().replace(/\.+$/, '');
   if (!r) return false;
   if (r.endsWith('://*')) {
     const scheme = r.slice(0, -3);
     return parsed.protocol === scheme;
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
   if (r.startsWith('*.')) {
     const base = r.slice(2);
     return host === base || host.endsWith(`.${base}`);
@@ -182,7 +203,7 @@ export class SettingsStore {
       this.cached = validateSettings({ ...DEFAULT_SETTINGS, ...parsed });
       return this.cached;
     } catch {
-      this.cached = { ...DEFAULT_SETTINGS, allowDomains: [...DEFAULT_SETTINGS.allowDomains], denyDomains: [...DEFAULT_SETTINGS.denyDomains] };
+      this.cached = { ...DEFAULT_SETTINGS, allowDomains: [...DEFAULT_SETTINGS.allowDomains], denyDomains: [...DEFAULT_SETTINGS.denyDomains], fileRoots: [] };
       return this.cached;
     }
   }

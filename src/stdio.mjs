@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
+import { parseBrowserMcpMode } from './protocol.mjs';
 
 export function normalizeClientSeat(clientName) {
   const raw = String(clientName || '').trim().toLowerCase();
@@ -59,6 +60,8 @@ export async function runStdioBridge(opts = {}) {
     process.env.AGENT_BROWSER_SESSION ||
     `mcp-${crypto.randomBytes(3).toString('hex')}`;
 
+  const slim = opts.slim === true || parseBrowserMcpMode(process.env.AGENT_BROWSER_MODE) === 'slim';
+
   let daemonReadyPromise = null;
   const ensureReady = () => {
     if (!autoStart) return Promise.resolve();
@@ -96,6 +99,7 @@ export async function runStdioBridge(opts = {}) {
           'Content-Type': 'application/json',
           'X-Agent-Session': sessionId,
           'X-Agent-Seat': seat,
+          ...(slim ? { 'X-Agent-Browser-Mode': 'slim' } : {}),
         },
         body: JSON.stringify(msg),
       });

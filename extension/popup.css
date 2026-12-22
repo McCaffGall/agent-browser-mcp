@@ -101,6 +101,7 @@ h2 {
 .group-sub {
   font-size: 11px;
   color: #94a3b8;
+  overflow-wrap: anywhere;
 }
 
 .group-actions {
@@ -158,6 +159,23 @@ h2 {
 .btn.small {
   padding: 3px 7px;
   font-size: 11px;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.voice-grants-list {
+  margin-top: 8px;
+}
+
+#voice-active-row {
+  flex-wrap: wrap;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .msg {

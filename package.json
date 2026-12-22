@@ -1,6 +1,6 @@
 {
   "name": "agent-browser-mcp",
-  "version": "0.2.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "Universal MV3 browser extension + zero-dependency MCP server giving AI coding agents isolated, colored tab groups in your real browser without stealing mouse, keyboard, or focus.",
