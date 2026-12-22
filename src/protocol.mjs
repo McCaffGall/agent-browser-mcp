@@ -66,8 +66,34 @@ export function parseBrowserMcpMode(raw) {
   return typeof raw === 'string' && raw.trim().toLowerCase() === 'slim' ? 'slim' : 'full';
 }
 
+/** The same recoveries as MCP tool calls: the CLI has its own session, so it cannot reach an MCP client's tabs. */
+function mcpRecovery(code, ctx) {
+  const tab = ctx.tabId ?? '<tabId>';
+  switch (code) {
+    case 'bad_request': return `Check the input schema for ${ctx.tool || 'the tool'} and call it again.`;
+    case 'not_connected': return 'Ask the owner to load the extension and pair it (agent-browser-mcp pair --write-local), then retry.';
+    case 'tab_not_owned': return 'Call browser_tabs_list and use a tabId from your own group, or call browser_tab_open.';
+    case 'group_limit_reached': return 'Call browser_group_close when your group is finished, or wait for another agent to finish.';
+    case 'tab_limit_reached': return 'Call browser_tabs_list, then browser_tab_close, or navigate an existing tab instead.';
+    case 'slim_mode': return `Use browser_navigate, browser_read_page, or browser_screenshot, or ask the owner to connect without slim mode for ${ctx.tool ?? 'this tool'}.`;
+    case 'extension_busy': return 'Wait until the other groups close, or ask the owner to reload the extension from chrome://extensions.';
+    case 'stale_ref':
+    case 'target_blocked': return `Call browser_read_page with tabId ${tab} and compact: true.`;
+    case 'not_supported': return 'Call browser_extension_info, then ask the owner to reload the extension.';
+    case 'timeout': return `Call browser_read_page with tabId ${tab} to confirm the tab is alive, then retry (raise timeoutMs for traces, audits, and heap snapshots).`;
+    case 'tool_error': return `Call browser_read_page with tabId ${tab} to check the page, or browser_console for page errors, then retry.`;
+    default: return null;
+  }
+}
+
 /** Hint + exact recovery command for each error code (shared by broker, CLI docs and tests). */
 export function browserErrorRecovery(code, ctx = {}) {
+  const base = cliRecovery(code, ctx);
+  const recovery = ctx.via === 'mcp' ? mcpRecovery(code, ctx) : null;
+  return recovery ? { ...base, recovery } : base;
+}
+
+function cliRecovery(code, ctx) {
   const tab = ctx.tabId ?? '<tabId>';
   switch (code) {
     case 'bad_request':

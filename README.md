@@ -136,7 +136,7 @@ For agents that only look at pages, use `http://127.0.0.1:17788/mcp?mode=slim`, 
 
 ### Large outputs are files
 
-Screenshots, traces, audits, memory summaries, large page reads, and long logs are written to `~/.config/agent-browser-mcp/artifacts/<session>/<seat>/`. The reply has the path and a short summary. Files are redacted before they are written and removed after 7 days. `outPath` must be inside that folder, a `fileRoots` folder, or the system temp folder.
+Screenshots, traces, audits, memory summaries, large page reads, and long logs are written to `~/.config/agent-browser-mcp/artifacts/<session>/<seat>/`. The reply has the path and a short summary. Text output is redacted. Screenshots are saved as captured. Raw traces and heap data stream to disk first, then are redacted or deleted when the call finishes. Files are removed after 7 days. `outPath` must be inside that folder, a `fileRoots` folder, or the system temp folder.
 
 ### Uploading files
 
@@ -154,6 +154,7 @@ The extension popup also has **Share with voice (read-only)** for brokers that s
 
 ## Upgrading from 0.2.0
 
+- Stop the running broker (it keeps running after its client exits), then start it again with `serve` or your MCP client. An old broker still lists 14 tools.
 - Reload the extension once after updating the files.
 - `browser_screenshot` returns a file path by default. Pass `inline: true` to get the image in the reply. `screenshot --out` on the CLI works as before.
 - Each agent group is limited to 5 tabs (`maxTabsPerGroup`).
@@ -163,7 +164,7 @@ The extension popup also has **Share with voice (read-only)** for brokers that s
 
 Runtime state lives under `~/.config/agent-browser-mcp/` (override with `AGENT_BROWSER_HOME`):
 - `vault.json` (`0600`) — 256-bit pairing token
-- `config.json` (`0600`) — `enabled`, `killSwitch`, `defaultPolicy` (`allow` or `deny`), `allowDomains`, `denyDomains`, `actionTimeoutMs`, `maxGroups`, `maxTabsPerGroup`, `fileRoots`. Restart the broker after editing it by hand
+- `config.json` (`0600`) — `enabled`, `killSwitch`, `defaultPolicy` (`allow` or `deny`), `allowDomains`, `denyDomains`, `actionTimeoutMs`, `maxGroups` (1 to 50), `maxTabsPerGroup` (1 to 20), `fileRoots`. Restart the broker after editing it by hand
 - `artifacts/`: Screenshots, traces, reports, and staged uploads (7-day retention)
 - `audit.jsonl` (`0600`) — Redacted action audit log
 

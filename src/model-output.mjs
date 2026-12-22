@@ -178,11 +178,14 @@ export function sanitizeForModel(raw, maxLen = Infinity) {
 // safe Number range (on Node versions that support it) when a credential elsewhere in a JSON result changes it.
 const jsonWithSource = JSON;
 
-function parseJsonResult(text) {
+// Older Node versions give no source text: report that integers were rounded so
+// the caller can return the original text instead of the changed number.
+function parseJsonResult(text, onRounded) {
   return JSON.parse(text, (_key, value, context) => {
     if (typeof value === 'number' && !Number.isSafeInteger(value) && context?.source && /^-?\d+$/.test(context.source)) {
       return jsonWithSource.rawJSON(context.source);
     }
+    if (typeof value === 'number' && !context?.source && Number.isInteger(value) && !Number.isSafeInteger(value)) onRounded();
     return value;
   });
 }
@@ -197,12 +200,13 @@ function sanitizeValue(value, depth) {
   if (typeof value === 'string') {
     if (/^\s*[{[]/.test(value)) {
       try {
-        const json = parseJsonResult(value);
+        let rounded = false;
+      const json = parseJsonResult(value, () => { rounded = true; });
         const sanitized = JSON.stringify(sanitizeValue(json, depth + 1));
         const checked = sanitizeForModel(value);
         // JSON.parse can discard duplicate properties. Preserve original
         // formatting only when the inspected JSON still has the same content.
-        if (sanitized === JSON.stringify(json) && checked.includes(WITHHELD_LINE)) return checked;
+        if (sanitized === JSON.stringify(json) && (rounded || checked.includes(WITHHELD_LINE))) return checked;
         const compact = checked.replace(/"(?:[^"\\]|\\.)*"|\s+/g, part => part.startsWith('"') ? part : '');
         return compact === sanitized ? checked : sanitized;
       } catch { /* tool text is often prose, even when it starts with a bracket */ }

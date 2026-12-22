@@ -86,6 +86,12 @@ function outPathArg(flags) {
   return { outPath: path.resolve(flags.out) };
 }
 
+// Reject a bad id here: JSON turns NaN into null, which navigate reads as "use my newest tab".
+function tabIdArg(raw) {
+  if (!/^[1-9]\d*$/.test(String(raw ?? ''))) throw new Error(`Expected a numeric tabId, got ${raw === undefined ? 'nothing' : `"${raw}"`}.`);
+  return Number(raw);
+}
+
 function numFlag(flags, name) {
   const n = Number(flags[name]);
   if (typeof flags[name] === 'boolean' || !Number.isFinite(n)) throw new Error(`--${name} must be a number.`);
@@ -190,12 +196,14 @@ DevTools CLI:
   agent-browser-mcp heap <tabId> [--out file.json]
   agent-browser-mcp extension info | reload
 
+Every tool command also takes --timeout <ms> (1000 to 120000).
 --out paths must be inside your artifact folder, a fileRoots folder, or the temp folder (screenshot --out: anywhere).
 Uploads must come from your artifact folder or a fileRoots folder (config.json).
 `);
 }
 
-async function callTool(baseUrl, flags, tool, args) {
+async function callTool(baseUrl, flags, tool, toolArgs) {
+  const args = flags.timeout !== undefined ? { ...toolArgs, timeoutMs: numFlag(flags, 'timeout') } : toolArgs;
   const sessionId = String(flags.session || process.env.AGENT_BROWSER_SESSION || 'cli');
   const seat = String(flags.seat || process.env.AGENT_BROWSER_SEAT || 'agent');
   const { status, data } = await fetchJson(`${baseUrl}/call`, {
@@ -351,14 +359,14 @@ async function main() {
       break;
     case 'navigate':
       out = await callTool(baseUrl, flags, 'browser_navigate', {
-        ...(positionals.length > 2 ? { tabId: Number(positionals[1]) } : {}),
+        ...(positionals.length > 2 ? { tabId: tabIdArg(positionals[1]) } : {}),
         url: positionals.length > 2 ? positionals[2] : positionals[1],
         ...(typeof flags.wait === 'string' ? { wait: flags.wait } : {}),
       });
       break;
     case 'read':
       out = await callTool(baseUrl, flags, 'browser_read_page', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         ...(flags.compact ? { compact: true } : {}),
         ...(flags['max-chars'] !== undefined ? { maxTextChars: Number(flags['max-chars']) } : {}),
         ...outPathArg(flags),
@@ -366,14 +374,14 @@ async function main() {
       break;
     case 'find':
       out = await callTool(baseUrl, flags, 'browser_find', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         query: positionals.slice(2).join(' '),
         ...(flags['wait-ms'] !== undefined ? { waitMs: Number(flags['wait-ms']) } : {}),
       });
       break;
     case 'press':
       out = await callTool(baseUrl, flags, 'browser_press', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         ref: positionals[2],
         key: positionals[3],
       });
@@ -382,7 +390,7 @@ async function main() {
       const target = positionals[2] || '';
       const isRef = /^e\d+$/.test(target);
       out = await callTool(baseUrl, flags, 'browser_click', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         ...(isRef ? { ref: target } : { selector: target }),
       });
       break;
@@ -391,7 +399,7 @@ async function main() {
       const target = positionals[2] || '';
       const isRef = /^e\d+$/.test(target);
       out = await callTool(baseUrl, flags, 'browser_type', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         ...(isRef ? { ref: target } : { selector: target }),
         text: positionals[3] ?? '',
         clear: Boolean(flags.clear),
@@ -401,19 +409,19 @@ async function main() {
     }
     case 'fill':
       out = await callTool(baseUrl, flags, 'browser_fill', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         fields: JSON.parse(positionals[2] || '[]'),
       });
       break;
     case 'scroll':
       out = await callTool(baseUrl, flags, 'browser_scroll', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         deltaY: Number(positionals[2] ?? 400),
       });
       break;
     case 'screenshot': {
       out = await callTool(baseUrl, flags, 'browser_screenshot', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         fullPage: Boolean(flags['full-page']),
         // --out is written here, by the CLI user, so it is not limited to the broker's roots.
         ...(typeof flags.out === 'string' || flags.inline ? { inline: true } : {}),
@@ -428,21 +436,21 @@ async function main() {
     }
     case 'console':
       out = await callTool(baseUrl, flags, 'browser_console', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         clear: Boolean(flags.clear),
         ...outPathArg(flags),
       });
       break;
     case 'network':
       out = await callTool(baseUrl, flags, 'browser_network', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         clear: Boolean(flags.clear),
         ...outPathArg(flags),
       });
       break;
     case 'upload':
       out = await callTool(baseUrl, flags, 'browser_upload', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         files: positionals.slice(2).map(p => path.resolve(p)),
         ...(flags.ref !== undefined ? { ref: String(flags.ref) } : {}),
         ...(flags.selector !== undefined ? { selector: String(flags.selector) } : {}),
@@ -450,12 +458,12 @@ async function main() {
       });
       break;
     case 'emulate':
-      out = await callTool(baseUrl, flags, 'browser_emulate', { tabId: Number(positionals[1]), ...emulateArgs(flags) });
+      out = await callTool(baseUrl, flags, 'browser_emulate', { tabId: tabIdArg(positionals[1]), ...emulateArgs(flags) });
       break;
     case 'mock': {
       const action = positionals[2] || 'list';
       out = await callTool(baseUrl, flags, 'browser_mock_network', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         action,
         ...(action === 'add' ? { rules: [mockRule(positionals[3], flags)] } : {}),
         ...(action === 'clear' && positionals.length > 3 ? { ruleIds: positionals.slice(3) } : {}),
@@ -464,7 +472,7 @@ async function main() {
     }
     case 'trace':
       out = await callTool(baseUrl, flags, 'browser_perf_trace', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         action: positionals[2],
         ...(flags.reload ? { reload: true } : {}),
         ...outPathArg(flags),
@@ -472,7 +480,7 @@ async function main() {
       break;
     case 'audit':
       out = await callTool(baseUrl, flags, 'browser_lighthouse', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
         ...(typeof flags.categories === 'string'
           ? { categories: flags.categories.split(',').map(c => CATEGORY_ALIASES[c.trim().toLowerCase()] ?? c.trim()).filter(Boolean) }
           : {}),
@@ -480,7 +488,7 @@ async function main() {
       });
       break;
     case 'heap':
-      out = await callTool(baseUrl, flags, 'browser_heapsnapshot', { tabId: Number(positionals[1]), ...outPathArg(flags) });
+      out = await callTool(baseUrl, flags, 'browser_heapsnapshot', { tabId: tabIdArg(positionals[1]), ...outPathArg(flags) });
       break;
     case 'extension':
       if (positionals[1] !== 'info' && positionals[1] !== 'reload') throw new Error('Usage: agent-browser-mcp extension info | reload');
@@ -491,7 +499,7 @@ async function main() {
       break;
     case 'close':
       out = await callTool(baseUrl, flags, 'browser_tab_close', {
-        tabId: Number(positionals[1]),
+        tabId: tabIdArg(positionals[1]),
       });
       break;
     case 'stop':

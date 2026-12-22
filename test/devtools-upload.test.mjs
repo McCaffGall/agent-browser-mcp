@@ -10,8 +10,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ArtifactPathError, ArtifactStore, ArtifactTooLargeError } from '../src/artifacts.mjs';
 import { TAB_SCOPED_TOOL_NAMES } from '../src/broker.mjs';
-import { DEFAULT_SETTINGS, evaluateUrl, validateSettings } from '../src/policy.mjs';
+import { DEFAULT_SETTINGS, SettingsStore, evaluateUrl, validateSettings } from '../src/policy.mjs';
 import { BROWSER_TOOLS, SLIM_BROWSER_TOOLS, VERSION, browserErrorRecovery } from '../src/protocol.mjs';
+import { sanitizeModelResult } from '../src/model-output.mjs';
 import { createBrowserServer } from '../src/server.mjs';
 import { parseTraceEvents, redactDeep, scoreAudit, summarizeHeap, summarizeTrace } from '../src/summarize.mjs';
 import { MAX_MOCK_RULES, normalizeMockNetwork } from '../src/tool-args.mjs';
@@ -96,7 +97,7 @@ test('slim MCP mode lists exactly the 3 slim tools and rejects others with a rec
   const rejected = await mcp('?mode=slim', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'browser_click', arguments: { tabId: 1 } } });
   assert.equal(rejected.result.isError, true);
   assert.match(rejected.result.content[0].text, /^slim_mode:/);
-  assert.match(rejected.result.content[0].text, /Recovery: .*agent-browser-mcp click/);
+  assert.match(rejected.result.content[0].text, /Recovery: .*without slim mode for browser_click/);
 
   const httpTools = await (await fetch(`${h.base}/tools?mode=slim`)).json();
   assert.equal(httpTools.mode, 'slim');
@@ -935,4 +936,31 @@ test('package, server and extension versions are in step', () => {
   const json = rel => JSON.parse(fs.readFileSync(new URL(rel, import.meta.url), 'utf8'));
   assert.equal(json('../package.json').version, VERSION);
   assert.equal(json('../extension/manifest.json').version, VERSION);
+});
+
+test('one out-of-range number in config.json never discards the rest of the policy', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-browser-config-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ enabled: false, denyDomains: ['bank.example'], maxTabsPerGroup: 25, maxGroups: 3 }));
+  const read = new SettingsStore(file).read();
+  assert.equal(read.enabled, false);
+  assert.deepEqual(read.denyDomains, ['bank.example']);
+  assert.equal(read.maxGroups, 3);
+  assert.equal(read.maxTabsPerGroup, 5);
+});
+
+test('MCP errors recover with tool calls, because the CLI session cannot reach an MCP client\'s tabs', async t => {
+  const h = await startHarness();
+  t.after(() => h.close());
+  const ext = await fakeExtension(h.wsUrl, h.rt.vault.token());
+  t.after(() => ext.ws.close());
+  const mcp = await call(h, 'claude', 'browser_click', { tabId: 9, ref: 'e1' }, { via: 'mcp' });
+  assert.match(mcp.error.recovery, /browser_tabs_list/);
+  assert.doesNotMatch(mcp.error.recovery, /agent-browser-mcp/);
+});
+
+test('sanitizing JSON text keeps large integer ids on every supported Node version', () => {
+  assert.equal(sanitizeModelResult('{"id":1234567890123456789}'), '{"id":1234567890123456789}');
+  assert.doesNotMatch(String(sanitizeModelResult('{"id":1234567890123456789,"password":"hunter2"}')), /hunter2/);
 });

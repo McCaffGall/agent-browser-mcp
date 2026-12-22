@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
-import { parseBrowserMcpMode } from './protocol.mjs';
+import { VERSION, parseBrowserMcpMode } from './protocol.mjs';
 
 export function normalizeClientSeat(clientName) {
   const raw = String(clientName || '').trim().toLowerCase();
@@ -23,7 +23,12 @@ export function normalizeClientSeat(clientName) {
 async function isReachable(statusUrl) {
   try {
     const res = await fetch(statusUrl, { signal: AbortSignal.timeout(700) });
-    return res.ok;
+    if (!res.ok) return false;
+    const { serverVersion } = await res.json();
+    if (serverVersion !== VERSION) {
+      process.stderr.write(`[agent-browser-mcp stdio] The running broker is ${serverVersion ?? 'an older version'}, but this client is ${VERSION}. Stop the old broker so the current one can start.\n`);
+    }
+    return true;
   } catch {
     return false;
   }

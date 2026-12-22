@@ -346,6 +346,7 @@ export class BrowserBroker {
       groups.push(...c.groups);
     }
     return {
+      serverVersion: this.serverVersion,
       connected: clients.length > 0,
       enabled: settings.enabled,
       killSwitch: settings.killSwitch,
@@ -437,7 +438,7 @@ export class BrowserBroker {
         ok: false,
         tool: rawTool,
         durationMs,
-        error: this.describeError(code, message, { tool: rawTool, tabId: opts.tabId ?? null, seat, limit: opts.limit, mode }, opts),
+        error: this.describeError(code, message, { tool: rawTool, tabId: opts.tabId ?? null, seat, limit: opts.limit, mode, via: input.via }, opts),
       };
     };
 
@@ -538,7 +539,7 @@ export class BrowserBroker {
           host: policy.host,
           decision: 'block',
           hint: 'Uploads may only use files from your own artifact folder or a folder the owner listed in fileRoots (config.json), and never secret-looking files.',
-          recovery: 'Copy the file into your artifact folder, then retry agent-browser-mcp upload <tabId> <path>.',
+          recovery: 'Copy the file into your artifact folder, then retry the upload with that path.',
         });
       }
       throw err;
@@ -685,6 +686,7 @@ export class BrowserBroker {
           tabId,
           seat,
           mode,
+          via: input.via,
           limit: code === 'artifact_too_large' ? this.artifacts.maxBytes : dispatched.limit?.limit,
         }, dispatched.limit?.context ? { context: dispatched.limit.context } : {}),
       };

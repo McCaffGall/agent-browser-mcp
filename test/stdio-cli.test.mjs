@@ -192,6 +192,13 @@ test('CLI verbs send the DevTools and upload arguments the broker expects', asyn
   assert.equal((await cli('screenshot', '5', '--out', shot)).code, 0);
   assert.equal(fs.readFileSync(shot).subarray(1, 4).toString(), 'PNG');
 
+  const before = invokes.length;
+  const badTab = await cli('navigate', 't5', 'https://example.com/');
+  assert.equal(badTab.code, 1, badTab.out);
+  assert.match(badTab.out, /numeric tabId/);
+  assert.equal(invokes.length, before, 'a bad tab id never falls back to another tab');
+  assert.equal((await cli('read', '5', '--timeout', '999999')).code, 2, '--timeout reaches the broker range check');
+
   const refused = await cli('upload', '5', BIN_PATH);
   assert.equal(refused.code, 4, 'policy refusals exit 4');
   assert.match(refused.out, /policy_blocked/);

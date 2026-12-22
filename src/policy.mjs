@@ -186,6 +186,26 @@ export function evaluateCall(tool, args, settings, knownTabUrl = null) {
   return { allowed: true, host };
 }
 
+const NUMERIC_FIELDS = ['actionTimeoutMs', 'maxGroups', 'maxTabsPerGroup'];
+
+/**
+ * Drop only the numeric fields that are out of range, so one typo in config.json
+ * never discards the owner's kill switch, disabled state, or deny rules.
+ */
+function dropInvalidNumbers(parsed) {
+  const out = { ...parsed };
+  for (const field of NUMERIC_FIELDS) {
+    if (out[field] === undefined) continue;
+    try {
+      validateSettings({ [field]: out[field] });
+    } catch (err) {
+      process.stderr.write(`[agent-browser-mcp] Ignoring ${field} in config.json: ${err.message}\n`);
+      delete out[field];
+    }
+  }
+  return out;
+}
+
 export class SettingsStore {
   constructor(file = path.join(defaultHomeDir(), 'config.json')) {
     this.file = file;
@@ -200,7 +220,7 @@ export class SettingsStore {
     if (this.cached) return this.cached;
     try {
       const parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      this.cached = validateSettings({ ...DEFAULT_SETTINGS, ...parsed });
+      this.cached = validateSettings({ ...DEFAULT_SETTINGS, ...dropInvalidNumbers(parsed) });
       return this.cached;
     } catch {
       this.cached = { ...DEFAULT_SETTINGS, allowDomains: [...DEFAULT_SETTINGS.allowDomains], denyDomains: [...DEFAULT_SETTINGS.denyDomains], fileRoots: [] };
